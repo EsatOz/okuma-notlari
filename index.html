@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
+<title>Okuma Notları</title>
+<link rel="icon" href="icon.svg">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<aside id="side">
+  <strong>Kitaplığım</strong>
+  <nav id="sources" aria-label="Kaynaklar"></nav>
+  <p id="syncInfo" role="status"></p>
+  <div class="side-foot"><button id="newSource" class="plain">Yeni kaynak</button><button id="settings" class="plain">Ayarlar</button></div>
+</aside>
+
+<main>
+  <div class="bar">
+    <button id="openSide" class="plain only-phone">‹ Kitaplık</button>
+    <div id="tabs" role="group" aria-label="Görünüm"></div>
+    <button id="searchBtn" class="plain">Ara</button>
+  </div>
+  <input id="search" type="search" placeholder="Notlarda ara" aria-label="Notlarda ara" hidden>
+  <header>
+    <h1 id="title"></h1>
+    <p><span id="subtitle"></span> <button id="editSource" class="plain">Düzenle</button></p>
+  </header>
+  <nav id="crumbs" aria-label="Konum"></nav>
+  <div id="view"></div>
+
+  <form id="capture">
+    <div id="types" role="group" aria-label="Not türü"></div>
+    <textarea id="capText" rows="1" dir="auto" aria-label="Yeni not"></textarea>
+    <textarea id="capNote" rows="2" dir="auto" aria-label="Açıklama"></textarea>
+    <div class="row"><input id="capLoc" dir="auto" aria-label="Sayfa veya ayet"><button type="button" id="capPhoto" class="plain">Fotoğraftan yaz</button><input id="capFile" type="file" accept="image/*" hidden><span class="grow"></span><button class="primary">Ekle</button></div>
+  </form>
+</main>
+
+<dialog id="cardDlg" class="sheet" tabindex="-1" aria-label="Not"></dialog>
+<dialog id="srcDlg" aria-label="Kaynak"></dialog>
+<dialog id="setDlg" aria-label="Ayarlar"></dialog>
+<input id="importFile" type="file" accept=".json,application/json" hidden>
+<div id="toast" role="status"></div>
+<script src="app.js"></script>
+</body>
+</html>
