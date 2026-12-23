@@ -2,13 +2,13 @@
 
 // ---------- Türler ----------
 const TYPES = {
-  alinti:  { name: 'Alıntı', many: 'Alıntılar',  c: '#a0522d', text: 'Beğendiğin cümle', note: 'Neden beğendin? (isteğe bağlı)' },
-  kavram:  { name: 'Kavram', many: 'Kavramlar ve kelimeler',  c: '#0f766e', text: 'Kavram veya kelime', note: 'Anlamı, kendi cümlenle' },
+  alinti:  { name: 'Alıntı', many: 'Alıntılar',  c: '#a0522d', text: 'Beğendiğin cümle', note: 'Neden beğendin?' },
+  kavram:  { name: 'Kavram', many: 'Kavramlar ve kelimeler',  c: '#0f766e', text: 'Kavram veya kelime', note: 'Anlamı' },
   arastir: { name: 'Araştır', many: 'Araştırılacaklar', c: '#b45309', text: 'Neyi araştıracaksın?', note: 'Bulduğun şey' },
   kisi:    { name: 'Kişi', many: 'Kişiler',    c: '#7c3aad', text: 'İsim', note: 'Kim?' },
   olay:    { name: 'Olay', many: 'Olaylar',    c: '#b8324f', text: 'Ne oldu?', note: 'Açıklama' },
-  tablo:   { name: 'Tablo', many: 'Tablolar',   c: '#4b6a1f', text: 'Tablonun adı', note: 'Açıklama (isteğe bağlı)' },
-  not:     { name: 'Not', many: 'Notlar',     c: '#5b6470', text: 'Notun', note: 'Açıklama (isteğe bağlı)' },
+  tablo:   { name: 'Tablo', many: 'Tablolar',   c: '#4b6a1f', text: 'Tablonun adı', note: 'Açıklama' },
+  not:     { name: 'Not', many: 'Notlar',     c: '#5b6470', text: 'Notun', note: 'Dipnot' },
 };
 const SOURCES = {
   kitap:  { name: 'Kitap', loc: 'Sayfa' },
@@ -86,6 +86,7 @@ function write(rows, quiet) { // rows: [[store, kayıt], ...]
 const stamp = x => (x.updated = Math.max(Date.now(), (x.updated || 0) + 1), x);
 const save = (store, x) => write([[store, stamp(x)]]);
 
+const isImg = s => String(s || '').startsWith('data:image/');
 const sources = () => [...data.sources.values()].filter(s => !s.deleted).sort((a, b) => b.created - a.created);
 const cardsOf = id => [...data.cards.values()].filter(c => !c.deleted && (id === 'all' ? !data.sources.get(c.sourceId)?.deleted : c.sourceId === id));
 const card = id => { const c = data.cards.get(id); return c && !c.deleted ? c : null; };
@@ -116,14 +117,16 @@ function render() {
   applyTheme(src?.theme);
   document.body.classList.toggle('wide', st.view === 'sema');
 
-  const item = (id, name, n, theme) => h('button', { 'aria-current': String(st.cur === id), onclick: () => { st.cur = id; st.focus = null; document.body.classList.remove('side-open'); render(); scrollTo(0, 0); } }, THEMES[theme] && h('span', { class: 'dot', 'data-theme': theme }), h('span', { class: 'grow' }, name), h('small', {}, n));
+  const item = (id, name, n, theme, cover) => h('button', { 'aria-current': String(st.cur === id), onclick: () => { st.cur = id; st.focus = null; document.body.classList.remove('side-open'); render(); scrollTo(0, 0); } }, isImg(cover) ? h('img', { class: 'bubble', src: cover, alt: '' }) : THEMES[theme] && h('span', { class: 'dot', 'data-theme': theme }), h('span', { class: 'grow' }, name), h('small', {}, n));
   $('sources').replaceChildren(...Object.entries(SOURCES).flatMap(([k, t]) => {
     const list = sources().filter(s => s.type === k);
-    return list.length ? [h('h2', {}, t.name), ...list.map(s => item(s.id, s.title, cardsOf(s.id).length, s.theme))] : [];
+    return list.length ? [h('h2', {}, t.name), ...list.map(s => item(s.id, s.title, cardsOf(s.id).length, s.theme, s.cover))] : [];
   }), h('hr'), item('all', 'Tüm notlar', cardsOf('all').length));
 
   $('title').textContent = all ? 'Tüm notlar' : src.title;
   $('subtitle').textContent = all ? (sources().length ? '' : 'Başlamak için soldan bir kaynak ekle.') : src.author || '';
+  $('cover').hidden = !isImg(src?.cover);
+  if (isImg(src?.cover)) $('cover').src = src.cover; else $('cover').removeAttribute('src');
   $('editSource').hidden = all;
   $('capture').hidden = all;
   $('tabs').hidden = all;
@@ -427,8 +430,8 @@ function editCard(id) {
 }
 const nextOrder = src => Math.max(0, ...cardsOf(src).map(c => c.order || 0)) + 1;
 
-async function shrink(file) {
-  const img = await createImageBitmap(file), k = Math.min(1, 2000 / Math.max(img.width, img.height));
+async function shrink(file, max = 2000) {
+  const img = await createImageBitmap(file), k = Math.min(1, max / Math.max(img.width, img.height));
   const cv = h('canvas', { width: Math.round(img.width * k), height: Math.round(img.height * k) }), g = cv.getContext('2d');
   g.fillStyle = '#fff'; g.fillRect(0, 0, cv.width, cv.height);
   g.drawImage(img, 0, 0, cv.width, cv.height);
@@ -474,6 +477,16 @@ async function removeCard(c) {
 function editSource(s) {
   const dlg = $('srcDlg');
   const title = h('input', { value: s?.title || '', required: true, dir: 'auto' }), author = h('input', { value: s?.author || '', dir: 'auto' });
+  let cover = isImg(s?.cover) ? s.cover : null;
+  const pick = h('input', { type: 'file', accept: 'image/*', hidden: true, onchange: async e => {
+    if (!e.target.files[0]) return;
+    try { cover = await shrink(e.target.files[0], 700); showCover(); } catch { toast('Bu fotoğraf açılamadı.'); }
+  } });
+  const coverBox = h('div', { class: 'row' });
+  const showCover = () => coverBox.replaceChildren(...[cover && h('img', { class: 'bubble big', src: cover, alt: 'Seçilen fotoğraf' }),
+    h('button', { type: 'button', onclick: () => pick.click() }, cover ? 'Değiştir' : 'Fotoğraf ekle'),
+    cover && h('button', { type: 'button', class: 'plain', onclick: () => { cover = null; pick.value = ''; showCover(); } }, 'Kaldır')].filter(Boolean));
+  showCover();
   let theme = THEMES[s?.theme] ? s.theme : '';
   const colors = h('div', { class: 'swatches' });
   const paint = () => colors.replaceChildren(...swatches(theme, 'Genel ayar', k => { theme = k; paint(); }));
@@ -484,12 +497,14 @@ function editSource(s) {
     if (!title.value.trim()) return title.focus();
     const x = s || { id: uid(), created: Date.now() };
     Object.assign(x, { title: title.value.trim(), author: author.value.trim(), type: type.value, theme });
+    if (cover) x.cover = cover; else delete x.cover;
     dlg.close();
     await save('sources', x);
     if (!s) { st.cur = x.id; st.focus = st.filter = null; document.body.classList.remove('side-open'); }
     render();
   } }, h('h2', {}, s ? 'Kaynağı düzenle' : 'Yeni kaynak'),
     h('label', {}, 'Ne okuyorsun?', type), h('label', {}, 'Adı', title), h('label', {}, 'Yazar, müfessir veya yayın', author),
+    h('div', {}, h('p', { class: 'cap' }, 'Kapak fotoğrafı'), pick, coverBox),
     h('div', {}, h('p', { class: 'cap' }, 'Bu kaynağın rengi'), colors),
     h('div', { class: 'foot' }, s ? h('button', { type: 'button', class: 'quiet danger', onclick: async () => {
       const cs = cardsOf(s.id);
@@ -529,6 +544,7 @@ async function mergeIn(j, quiet) {
   const ok = x => x && typeof x.id === 'string' && Number.isFinite(x.updated) && Number.isFinite(x.created);
   const list = (a, test) => !a || (Array.isArray(a) && a.every(test));
   const srcs = j.sources.filter(s => ok(s) && SOURCES[s.type] && newer('sources', s));
+  for (const s of srcs) if (s.cover && !isImg(s.cover)) delete s.cover;
   const known = new Set([...data.sources.keys(), ...srcs.map(s => s.id)]);
   const cs = j.cards.filter(ok).map(upgrade).filter(c => TYPES[c.type] && known.has(c.sourceId) && newer('cards', c)
     && list(c.images, i => String(i).startsWith('data:image/')) && list(c.urls, u => webUrl(u?.url)) && list(c.links, l => typeof l?.to === 'string')
@@ -572,22 +588,29 @@ async function syncOnce() {
   // 1. Uzaktaki yenilikleri al
   const have = new Map();
   for (const c of data.cards.values()) for (const i of c.images || []) have.set(await refOf(i), i);
-  const fresh = [];
+  for (const s of data.sources.values()) if (isImg(s.cover)) have.set(await refOf(s.cover), s.cover);
+  const fetchImg = async ref => {
+    if (!have.has(ref)) {
+      const m = /^[0-9a-f]{64}\.(jpg|png|webp|gif)$/.exec(ref), f = m && tree.get('images/' + ref);
+      if (!f) throw syncErr('Depoda bir fotoğraf eksik, eşitleme durduruldu.');
+      const type = Object.keys(EXT).find(k => EXT[k] === m[1]);
+      have.set(ref, `data:image/${type};base64,` + await toDataUrl(await (await gh('/git/blobs/' + f, { raw: true })).blob()));
+    }
+    return have.get(ref);
+  };
+  const fresh = [], freshSrc = [];
   for (const c of remote.cards) {
     if (!newer('cards', c)) continue;
     const images = [];
-    for (const ref of c.images || []) {
-      if (!have.has(ref)) {
-        const m = /^[0-9a-f]{64}\.(jpg|png|webp|gif)$/.exec(ref), f = m && tree.get('images/' + ref);
-        if (!f) throw syncErr('Depoda bir fotoğraf eksik, eşitleme durduruldu.');
-        const type = Object.keys(EXT).find(k => EXT[k] === m[1]);
-        have.set(ref, `data:image/${type};base64,` + await toDataUrl(await (await gh('/git/blobs/' + f, { raw: true })).blob()));
-      }
-      images.push(have.get(ref));
-    }
+    for (const ref of c.images || []) images.push(await fetchImg(ref));
     fresh.push(c.images ? { ...c, images } : c);
   }
-  const got = await mergeIn({ sources: remote.sources, cards: fresh }, true);
+  for (const s of remote.sources) if (newer('sources', s)) freshSrc.push(s.cover ? { ...s, cover: await fetchImg(s.cover) } : s);
+  // Uygulamanın eski sürümü kapağı indirmeden yalnızca adını kaydetmiş olabilir.
+  const late = [...data.sources.values()].filter(s => s.cover && !isImg(s.cover) && !s.deleted);
+  for (const s of late) s.cover = await fetchImg(s.cover);
+  if (late.length) { await write(late.map(s => ['sources', s]), true); if (!dialogs.some(d => d.open)) render(); }
+  const got = await mergeIn({ sources: freshSrc, cards: fresh }, true);
   if (got == null) throw syncErr('Gelen notlar bu cihaza yazılamadı.');
   if (got) { if (dialogs.some(d => d.open)) stale = true; else render(); }
 
@@ -599,7 +622,8 @@ async function syncOnce() {
     for (const x of structuredClone([...data[s].values()])) {
       if (all.get(x.id)?.updated >= x.updated) continue;
       changed = true;
-      if (x.deleted) delete x.images;
+      if (x.deleted) { delete x.images; delete x.cover; }
+      if (isImg(x.cover)) { const ref = await refOf(x.cover); pics.set(ref, x.cover); x.cover = ref; }
       for (const [i, img] of (x.images || []).entries()) { const ref = await refOf(img); pics.set(ref, img); x.images[i] = ref; }
       all.set(x.id, x);
     }

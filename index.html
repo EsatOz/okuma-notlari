@@ -23,8 +23,11 @@
   </div>
   <input id="search" type="search" placeholder="Notlarda ara" aria-label="Notlarda ara" hidden>
   <header>
+    <div class="grow">
     <h1 id="title"></h1>
     <p><span id="subtitle"></span> <button id="editSource" class="plain">Düzenle</button></p>
+    </div>
+    <img id="cover" alt="Kapak fotoğrafı" hidden>
   </header>
   <nav id="crumbs" aria-label="Konum"></nav>
   <div id="view"></div>
@@ -32,7 +35,7 @@
   <form id="capture">
     <div id="types" role="group" aria-label="Not türü"></div>
     <textarea id="capText" rows="1" dir="auto" aria-label="Yeni not"></textarea>
-    <textarea id="capNote" rows="2" dir="auto" aria-label="Açıklama"></textarea>
+    <textarea id="capNote" rows="1" dir="auto" aria-label="Açıklama"></textarea>
     <div class="row"><input id="capLoc" dir="auto" aria-label="Sayfa veya ayet"><button type="button" id="capPhoto" class="plain">Fotoğraftan yaz</button><input id="capFile" type="file" accept="image/*" hidden><span class="grow"></span><button class="primary">Ekle</button></div>
   </form>
 </main>
