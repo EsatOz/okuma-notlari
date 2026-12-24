@@ -25,14 +25,16 @@
   <header>
     <div class="grow">
     <h1 id="title"></h1>
-    <p><span id="subtitle"></span> <button id="editSource" class="plain">Düzenle</button></p>
+    <p id="subtitle"></p>
+    <button id="readBtn" hidden></button>
     </div>
-    <img id="cover" alt="Kapak fotoğrafı" hidden>
+    <button id="coverBtn" class="pic" aria-label="Kapağı büyüt" hidden><img id="cover" alt="Kapak fotoğrafı"></button>
   </header>
   <nav id="crumbs" aria-label="Konum"></nav>
   <div id="view"></div>
 
   <form id="capture">
+    <button type="button" id="capOpen">Yeni not yaz</button>
     <div id="types" role="group" aria-label="Not türü"></div>
     <textarea id="capText" rows="1" dir="auto" aria-label="Yeni not"></textarea>
     <textarea id="capNote" rows="1" dir="auto" aria-label="Açıklama"></textarea>
@@ -40,11 +42,16 @@
   </form>
 </main>
 
+<dialog id="reader" tabindex="-1" aria-label="Kitap"></dialog>
+<dialog id="noteDlg" tabindex="-1" aria-label="Kitaptan not"></dialog>
 <dialog id="cardDlg" class="sheet" tabindex="-1" aria-label="Not"></dialog>
-<dialog id="srcDlg" aria-label="Kaynak"></dialog>
+<dialog id="srcDlg" tabindex="-1" aria-label="Kaynak"></dialog>
 <dialog id="setDlg" aria-label="Ayarlar"></dialog>
+<dialog id="menuDlg" aria-label="Kaynak seçenekleri"></dialog>
+<dialog id="zoomDlg" aria-label="Fotoğraf"></dialog>
 <input id="importFile" type="file" accept=".json,application/json" hidden>
 <div id="toast" role="status"></div>
+<script src="reader.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

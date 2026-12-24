@@ -2,13 +2,13 @@
 
 // ---------- Türler ----------
 const TYPES = {
+  not:     { name: 'Not', many: 'Notlar',     c: '#5b6470', text: 'Notun', note: 'Dipnot' },
   alinti:  { name: 'Alıntı', many: 'Alıntılar',  c: '#a0522d', text: 'Beğendiğin cümle', note: 'Neden beğendin?' },
-  kavram:  { name: 'Kavram', many: 'Kavramlar ve kelimeler',  c: '#0f766e', text: 'Kavram veya kelime', note: 'Anlamı' },
-  arastir: { name: 'Araştır', many: 'Araştırılacaklar', c: '#b45309', text: 'Neyi araştıracaksın?', note: 'Bulduğun şey' },
   kisi:    { name: 'Kişi', many: 'Kişiler',    c: '#7c3aad', text: 'İsim', note: 'Kim?' },
+  kavram:  { name: 'Kavram', many: 'Kavramlar ve kelimeler',  c: '#0f766e', text: 'Kavram veya kelime', note: 'Anlamı' },
   olay:    { name: 'Olay', many: 'Olaylar',    c: '#b8324f', text: 'Ne oldu?', note: 'Açıklama' },
   tablo:   { name: 'Tablo', many: 'Tablolar',   c: '#4b6a1f', text: 'Tablonun adı', note: 'Açıklama' },
-  not:     { name: 'Not', many: 'Notlar',     c: '#5b6470', text: 'Notun', note: 'Dipnot' },
+  arastir: { name: 'Araştır', many: 'Araştırılacaklar', c: '#b45309', text: 'Neyi araştıracaksın?', note: 'Bulduğun şey' },
 };
 const SOURCES = {
   kitap:  { name: 'Kitap', loc: 'Sayfa' },
@@ -39,11 +39,18 @@ const toastEl = $('toast');
 let toastTimer;
 function toast(msg, label, action) {
   const close = () => toastEl.classList.remove('on');
-  (document.querySelector('dialog[open]') || document.body).append(toastEl); // not sayfasinin arkasinda kalmasin
+  (dialogs.filter(d => d.open).at(-1) || document.body).append(toastEl); // not sayfasinin arkasinda kalmasin
   toastEl.replaceChildren(h('span', {}, msg), ...(label ? [h('button', { onclick: () => { close(); action(); } }, label)] : []));
   toastEl.classList.add('on');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(close, label ? 8000 : 4000);
+  toastTimer = setTimeout(close, label ? 5000 : Math.max(1600, msg.length * 60));
+}
+const phone = matchMedia('(max-width: 760px)'), touch = matchMedia('(pointer: coarse)');
+// Dokunmatik ekranda klavye yalnızca yazı kutusuna basılınca açılır.
+const hint = el => { if (!touch.matches) el.focus(); };
+function enter(el, dx = 0, dy = 0) { // yumuşak geçiş
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  el.animate([{ opacity: 0, transform: `translate(${dx}px, ${dy}px)` }, { opacity: 1, transform: 'none' }], { duration: 340, easing: 'cubic-bezier(.2, .7, .2, 1)' });
 }
 
 // ---------- Cihazdaki veritabanı ----------
@@ -100,9 +107,9 @@ function pathTo(id) {
 const within = (id, top) => pathTo(id).some(c => c.id === top);
 
 // ---------- Durum ----------
-const st = Object.assign({ cur: null, view: 'defter', type: 'alinti', closed: [], map: 'agac', zoom: 1 }, JSON.parse(localStorage.getItem('durum') || '{}'), { focus: null, q: '' });
+const st = Object.assign({ cur: null, view: 'defter', type: 'not', closed: [], map: 'agac', zoom: 1 }, JSON.parse(localStorage.getItem('durum') || '{}'), { focus: null, q: '' });
 if (!VIEWS[st.view]) st.view = 'defter';
-if (!TYPES[st.type]) st.type = 'kavram';
+if (!TYPES[st.type]) st.type = 'not';
 const remember = () => localStorage.setItem('durum', JSON.stringify({ cur: st.cur, view: st.view, type: st.type, closed: st.closed, map: st.map, zoom: st.zoom }));
 const into = () => st.cur !== 'all' && st.view !== 'zaman' ? card(st.focus) : null;
 const toggle = key => { st.closed = st.closed.includes(key) ? st.closed.filter(k => k !== key) : [...st.closed, key]; remember(); renderView(); };
@@ -117,22 +124,30 @@ function render() {
   applyTheme(src?.theme);
   document.body.classList.toggle('wide', st.view === 'sema');
 
-  const item = (id, name, n, theme, cover) => h('button', { 'aria-current': String(st.cur === id), onclick: () => { st.cur = id; st.focus = null; document.body.classList.remove('side-open'); render(); scrollTo(0, 0); } }, isImg(cover) ? h('img', { class: 'bubble', src: cover, alt: '' }) : THEMES[theme] && h('span', { class: 'dot', 'data-theme': theme }), h('span', { class: 'grow' }, name), h('small', {}, n));
+  if (!st.focus) trail = [];
+  const item = (id, name, n, theme, cover) => h('button', { 'aria-current': String(st.cur === id), ...holdable(id), onclick: () => {
+    if (held) { held = false; return; }
+    const same = st.cur === id && !phone.matches;
+    st.cur = id; st.focus = null; document.body.classList.remove('side-open'); render(); scrollTo(0, 0);
+    if (!same) enter(document.querySelector('main'), phone.matches ? 36 : 0, phone.matches ? 0 : 8);
+  } }, isImg(cover) ? h('img', { class: 'bubble', src: cover, alt: '' }) : THEMES[theme] && h('span', { class: 'dot', 'data-theme': theme }), h('span', { class: 'grow' }, name), h('small', {}, n));
+  const srcItem = s => h('div', { class: 'src' }, item(s.id, s.title, cardsOf(s.id).length, s.theme, s.cover), h('button', { class: 'more', 'aria-label': s.title + ': seçenekler', onclick: () => sourceMenu(s) }, '⋯'));
   $('sources').replaceChildren(...Object.entries(SOURCES).flatMap(([k, t]) => {
     const list = sources().filter(s => s.type === k);
-    return list.length ? [h('h2', {}, t.name), ...list.map(s => item(s.id, s.title, cardsOf(s.id).length, s.theme, s.cover))] : [];
+    return list.length ? [h('h2', {}, t.name), ...list.map(srcItem)] : [];
   }), h('hr'), item('all', 'Tüm notlar', cardsOf('all').length));
 
   $('title').textContent = all ? 'Tüm notlar' : src.title;
   $('subtitle').textContent = all ? (sources().length ? '' : 'Başlamak için soldan bir kaynak ekle.') : src.author || '';
-  $('cover').hidden = !isImg(src?.cover);
+  $('coverBtn').hidden = !isImg(src?.cover);
   if (isImg(src?.cover)) $('cover').src = src.cover; else $('cover').removeAttribute('src');
-  $('editSource').hidden = all;
+  $('readBtn').hidden = !src?.file;
+  $('readBtn').textContent = src?.file?.at ? 'Okumaya devam et' : 'Kitabı aç';
   $('capture').hidden = all;
   $('tabs').hidden = all;
-  $('tabs').replaceChildren(...Object.entries(VIEWS).map(([k, n]) => h('button', { 'aria-pressed': String(st.view === k), onclick: () => { st.view = k; render(); } }, n)));
+  $('tabs').replaceChildren(...Object.entries(VIEWS).map(([k, n]) => h('button', { 'aria-pressed': String(st.view === k), onclick: () => { if (st.view === k) return; st.view = k; render(); enter($('view'), 0, 8); } }, n)));
 
-  $('types').replaceChildren(...Object.entries(TYPES).map(([k, t]) => h('button', { type: 'button', 'aria-pressed': String(st.type === k), onclick: () => { st.type = k; render(); $('capText').focus(); } }, t.name)));
+  $('types').replaceChildren(...Object.entries(TYPES).map(([k, t]) => h('button', { type: 'button', 'aria-pressed': String(st.type === k), onclick: () => { st.type = k; render(); hint($('capText')); } }, t.name)));
   capLabel();
   $('capNote').placeholder = TYPES[st.type].note;
   if (src) $('capLoc').placeholder = SOURCES[src.type].loc;
@@ -142,18 +157,27 @@ function render() {
   $('crumbs').replaceChildren(h('button', { onclick: () => go(null) }, '‹ Bütün notlar'),
     ...path.slice(0, -1).flatMap(c => ['/', h('button', { onclick: () => go(c.id) }, c.text || 'Adsız')]));
   renderView();
+  settle();
 }
 const capLabel = () => {
-  $('capText').placeholder = $('capture').classList.contains('open') ? TYPES[st.type].text : into() ? `“${short(into().text, 30)}” içine not yaz` : 'Yeni not yaz';
+  $('capText').placeholder = TYPES[st.type].text;
+  const left = $('capText').value.trim();
+  $('capOpen').textContent = left ? 'Yarım kalan not: ' + short(left, 34) : into() ? `“${short(into().text, 30)}” içine not yaz` : 'Yeni not yaz';
 };
-function go(id) { st.focus = id; if (st.view === 'zaman') st.view = 'defter'; render(); scrollTo(0, 0); }
+let trail = []; // içine girilen notlar; telefonun geri tuşu buradan döner
+function go(id) {
+  trail = !id ? [] : trail.includes(id) ? trail.slice(0, trail.indexOf(id) + 1) : [...trail, id];
+  st.focus = id;
+  if (st.view === 'zaman') st.view = 'defter';
+  render(); scrollTo(0, 0); enter($('view'), 0, 8);
+}
 function renderView() {
   const old = $('view').querySelector('.map'), x = old?.scrollLeft, y = old?.scrollTop;
   $('view').replaceChildren(st.q ? viewSearch() : { defter: viewBook, sema: viewMap, zaman: viewTime }[st.view]());
   const map = $('view').querySelector('.map');
   if (!map) return;
   if (old && old.dataset.key === map.dataset.key) { map.scrollLeft = x; map.scrollTop = y; }
-  else { map.scrollLeft = map.dataset.x * st.zoom - map.clientWidth / 2; map.scrollTop = map.dataset.y * st.zoom - map.clientHeight / 2; }
+  else fitMap(map);
 }
 const empty = t => h('p', { class: 'empty' }, t);
 
@@ -198,96 +222,162 @@ function viewSearch() {
 }
 
 const MAPS = { agac: 'Ağaç', yatay: 'Yana doğru', zihin: 'Zihin haritası' };
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+// Yakınlaştırırken (px, py) noktası yerinde kalır.
+function zoomMap(map, z, px = map.clientWidth / 2, py = map.clientHeight / 2) {
+  const k = clamp(z, .25, 2) / st.zoom, x = (map.scrollLeft + px) * k - px, y = (map.scrollTop + py) * k - py;
+  st.zoom *= k;
+  map.firstElementChild.style.zoom = st.zoom;
+  map.scrollLeft = x; map.scrollTop = y;
+}
+// Hepsi sığıyorsa sığdırır; sığmıyorsa okunur boyda bırakıp başlangıcı ortalar.
+function fitMap(map, least = .62) {
+  const { w, h: ht, x, y } = map.dataset;
+  st.zoom = clamp(Math.min(map.clientWidth / w, map.clientHeight / ht), least, 1);
+  map.firstElementChild.style.zoom = st.zoom;
+  map.scrollLeft = x * st.zoom - map.clientWidth / 2;
+  map.scrollTop = y * st.zoom - map.clientHeight / 2;
+}
 function viewMap() {
   if (!MAPS[st.map]) st.map = 'agac';
-  const W = 170, H = 60, P = 24, down = st.map === 'agac', GX = down ? W + 26 : W + 74, GY = down ? H + 58 : H + 18;
-  const all = cardsOf(st.cur), own = new Set(all.map(c => c.id));
+  const down = st.map === 'agac', mind = st.map === 'zihin', small = phone.matches, W = small ? 136 : mind ? 156 : 172, H = mind ? 54 : 74, GAP = small ? 12 : 18;
+  const all = cardsOf(st.cur), own = new Set(all.map(c => c.id)), src = data.sources.get(st.cur);
   const linked = new Set(all.flatMap(c => (c.links || []).filter(l => own.has(l.to)).flatMap(l => [c.id, l.to])));
   const roots = st.focus ? [card(st.focus)] : all.filter(c => isRoot(c) && (kidsOf(c.id).length || linked.has(c.id))).sort((a, b) => a.created - b.created);
   if (!roots.length) return empty('Şema, içine not eklediğin ya da birbirine bağladığın notlardan kendiliğinden oluşur. Bir notu açıp “İçine not ekle”ye basarak başla.');
   const key = c => 'm:' + c.id, shut = c => st.closed.includes(key(c));
   const count = c => kidsOf(c.id).reduce((n, k) => n + 1 + count(k), 0);
 
-  // b: yan yana sıra, d: derinlik, side: köke göre yön
-  const pos = new Map(), edges = [];
-  const place = (c, d, side, ctr) => {
-    const p = { c, d, side, b: 0 };
-    pos.set(c.id, p);
-    const kids = shut(c) ? [] : kidsOf(c.id).map(k => place(k, d + 1, side, ctr));
-    p.b = kids.length ? (kids[0].b + kids[kids.length - 1].b) / 2 : ctr.n++;
-    kids.forEach(k => edges.push([p, k]));
+  // Ortada kaynağın kendisi durur, notlar ondan dallanır.
+  const nodes = [], palette = Object.values(TYPES).map(t => t.c);
+  const make = (c, d, hue) => {
+    const p = { c, d, w: W, h: H, hue: mind ? hue : TYPES[c.type].c };
+    nodes.push(p);
+    p.kids = shut(c) ? [] : kidsOf(c.id).map((k, i) => make(k, d + 1, d ? hue : palette[(i + 1) % palette.length]));
     return p;
   };
-  let next = 0;
-  for (const r of roots) {
-    if (st.map !== 'zihin') { const ctr = { n: next }; place(r, 0, 1, ctr); next = ctr.n + (down ? .25 : 0); continue; }
-    const p = { c: r, d: 0, side: 1, b: 0 }, kids = shut(r) ? [] : kidsOf(r.id), half = Math.ceil(kids.length / 2);
-    pos.set(r.id, p);
-    const sides = [[kids.slice(0, half), 1], [kids.slice(half), -1]].map(([list, side]) => {
-      const before = new Set(pos.keys()), ctr = { n: 0 };
-      list.forEach(k => edges.push([p, place(k, 1, side, ctr)]));
-      return { n: ctr.n, ids: [...pos.keys()].filter(i => !before.has(i)) };
-    });
-    const tall = Math.max(1, ...sides.map(x => x.n));
-    sides.forEach(x => x.ids.forEach(i => { pos.get(i).b += next + (tall - x.n) / 2; }));
-    p.b = next + (tall - 1) / 2;
-    next += tall + .5;
+  let top;
+  if (st.focus) top = make(roots[0], 0, 'var(--accent)');
+  else {
+    top = { d: 0, w: mind ? (small ? 138 : 168) : small ? 180 : 220, h: mind ? (small ? 138 : 168) : 76, hue: 'var(--accent)' };
+    nodes.push(top);
+    top.kids = roots.map((r, i) => make(r, 1, palette[(i + 1) % palette.length]));
   }
-  const nodes = [...pos.values()], left = Math.max(0, ...nodes.map(p => p.side < 0 ? p.d : 0));
-  for (const p of nodes) {
-    p.x = P + (down ? p.b : p.side * p.d + left) * GX;
-    p.y = P + (down ? p.d : p.b) * GY;
+  const mx = p => p.x + p.w / 2, my = p => p.y + p.h / 2, last = p => p.kids[p.kids.length - 1];
+
+  if (down) {
+    // Üç ve daha çok uç not yan yana değil alt alta dizilir; şema telefonda daralır.
+    const row = p => p.kids.reduce((s, k) => s + k.tw + GAP, -GAP);
+    const size = p => { p.kids.forEach(size); p.stack = p.d > 0 && p.kids.length > 2 && p.kids.every(k => !k.kids.length); p.tw = Math.max(p.w, p.stack ? W + 24 : p.kids.length ? row(p) : 0); };
+    const place = (p, x, y) => {
+      p.y = y;
+      if (p.stack) { p.x = x + (p.tw - W - 24) / 2; p.kids.forEach((k, i) => { k.x = p.x + 24; k.y = y + p.h + 26 + i * (H + 12); }); return; }
+      if (!p.kids.length) { p.x = x + (p.tw - p.w) / 2; return; }
+      let cx = x + (p.tw - row(p)) / 2;
+      for (const k of p.kids) { place(k, cx, y + p.h + 54); cx += k.tw + GAP; }
+      p.x = (mx(p.kids[0]) + mx(last(p))) / 2 - p.w / 2;
+    };
+    size(top); place(top, 0, 0);
+    top.x = (Math.min(...nodes.map(p => p.x)) + Math.max(...nodes.map(p => p.x + p.w))) / 2 - top.w / 2; // baş kutu tam ortada durur
+  } else if (!mind) {
+    let next = 0;
+    const place = (p, x) => {
+      p.x = x;
+      p.kids.forEach(k => place(k, x + p.w + (small ? 40 : 62)));
+      if (p.kids.length) p.y = (my(p.kids[0]) + my(last(p))) / 2 - p.h / 2; else { p.y = next; next += H + 14; }
+    };
+    place(top, 0);
+  } else {
+    // Dallar merkezin çevresine dağılır, sonra üst üste binenler birbirini iter.
+    const leaves = p => p.n = Math.max(1, p.kids.reduce((s, k) => s + leaves(k), 0));
+    const place = (p, a, b) => {
+      const mid = (a + b) / 2, r = p.d ? small ? 35 + p.d * 125 : 60 + p.d * 175 : 0;
+      p.x = Math.cos(mid) * r * (small ? .85 : 1.1) - p.w / 2; p.y = Math.sin(mid) * r - p.h / 2;
+      const span = p.d ? Math.min(b - a, 2.2) : b - a;
+      let at = mid - span / 2;
+      for (const k of p.kids) { const s = span * k.n / p.n; place(k, at, at + s); at += s; }
+    };
+    leaves(top); place(top, -Math.PI * .75, Math.PI * 1.25);
+    for (let it = 0, hit = true; hit && it < 300; it++) {
+      hit = false;
+      for (let i = 0; i < nodes.length; i++) for (let j = i + 1; j < nodes.length; j++) {
+        const a = nodes[i], b = nodes[j], dx = mx(b) - mx(a), dy = my(b) - my(a), ox = (a.w + b.w) / 2 + 18 - Math.abs(dx), oy = (a.h + b.h) / 2 + 20 - Math.abs(dy);
+        if (ox <= 0 || oy <= 0) continue;
+        hit = true;
+        const k = ox < oy ? 'x' : 'y', o = (Math.min(ox, oy) + 1) * ((k === 'x' ? dx : dy) < 0 ? -1 : 1);
+        if (a === top) b[k] += o; else { a[k] -= o / 2; b[k] += o / 2; }
+      }
+    }
   }
-  const w = Math.max(...nodes.map(p => p.x)) + W + P + 70, ht = Math.max(...nodes.map(p => p.y)) + H + P + 40;
+
+  // Kenarda bağ çizgilerine ve açma düğmelerine yer bırak
+  const pad = nodes.some(p => p.c?.links?.length) ? 48 : 24, x0 = Math.min(...nodes.map(p => p.x)) - pad, y0 = Math.min(...nodes.map(p => p.y)) - 20;
+  for (const p of nodes) { p.x -= x0; p.y -= y0; }
+  const w = Math.max(...nodes.map(p => p.x + p.w)) + pad, ht = Math.max(...nodes.map(p => p.y + p.h)) + pad;
 
   const ns = 'http://www.w3.org/2000/svg', svg = document.createElementNS(ns, 'svg');
   svg.setAttribute('width', w); svg.setAttribute('height', ht);
   const draw = (tag, attrs, text) => { const e = document.createElementNS(ns, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (text) e.textContent = text; svg.append(e); };
-  for (const [a, b] of edges) {
-    if (down) {
-      const x1 = a.x + W / 2, y1 = a.y + H, x2 = b.x + W / 2, m = (y1 + b.y) / 2;
-      draw('path', { d: `M${x1} ${y1}C${x1} ${m} ${x2} ${m} ${x2} ${b.y}` });
-    } else {
-      const r = b.side > 0, x1 = a.x + (r ? W : 0), x2 = b.x + (r ? 0 : W), y1 = a.y + H / 2, y2 = b.y + H / 2, m = (x1 + x2) / 2;
-      draw('path', { d: `M${x1} ${y1}C${m} ${y1} ${m} ${y2} ${x2} ${y2}` });
-    }
+  for (const a of nodes) for (const b of a.kids) {
+    let d;
+    if (a.stack) d = `M${a.x + 12} ${a.y + a.h - 4}V${my(b) - 12}q0 12 12 12`;
+    else if (down) { const y1 = a.y + a.h, m = (y1 + b.y) / 2; d = `M${mx(a)} ${y1}C${mx(a)} ${m} ${mx(b)} ${m} ${mx(b)} ${b.y}`; }
+    else if (!mind) { const x1 = a.x + a.w, m = (x1 + b.x) / 2; d = `M${x1} ${my(a)}C${m} ${my(a)} ${m} ${my(b)} ${b.x} ${my(b)}`; }
+    else d = `M${mx(a)} ${my(a)}Q${mx(a) + (mx(b) - mx(a)) * .65} ${my(a) + (my(b) - my(a)) * .25} ${mx(b)} ${my(b)}`;
+    draw('path', { d, style: `--c:${b.hue};stroke-width:${mind ? Math.max(2.5, 7 - b.d * 1.8) : 2}` });
   }
-  const labels = [];
-  for (const { c } of nodes) for (const l of c.links || []) {
-    const a = pos.get(c.id), b = pos.get(l.to);
+  const pos = new Map(nodes.filter(p => p.c).map(p => [p.c.id, p])), labels = [];
+  for (const a of nodes) for (const l of a.c?.links || []) {
+    const b = pos.get(l.to);
     if (!b || a === b) continue;
-    let q;
-    if (down || a.side !== b.side) { // alttan dolaşır
-      const [f, g] = a.x <= b.x ? [a, b] : [b, a], y1 = f.y + H, y2 = g.y + H, m = Math.max(y1, y2) + 44;
-      q = [f.x + W * .8, y1, m, g.x + W * .2, y2];
-      draw('path', { class: 'rel', d: `M${q[0]} ${y1}C${q[0]} ${m} ${q[3]} ${m} ${q[3]} ${y2}` });
-      labels.push([(q[0] + q[3]) / 2, (y1 + y2 + 6 * m) / 8 + 4, l.label]);
-    } else { // yandan dolaşır
-      const r = a.side > 0, e = r ? W : 0, x1 = a.x + e, x2 = b.x + e, y1 = a.y + H / 2 + 14, y2 = b.y + H / 2 + 14, m = r ? Math.max(x1, x2) + 46 : Math.min(x1, x2) - 46;
-      draw('path', { class: 'rel', d: `M${x1} ${y1}C${m} ${y1} ${m} ${y2} ${x2} ${y2}` });
-      labels.push([(x1 + x2 + 6 * m) / 8, (y1 + y2) / 2 + 4, l.label]);
-    }
+    const dx = mx(b) - mx(a), dy = my(b) - my(a), len = Math.hypot(dx, dy) || 1;
+    let nx = -dy / len, ny = dx / len;
+    if (ny < -.01 || (Math.abs(ny) <= .01 && nx < 0)) { nx = -nx; ny = -ny; }
+    const off = 2 * (Math.abs(nx) * W / 2 + Math.abs(ny) * H / 2 + 18), cx = (mx(a) + mx(b)) / 2, cy = (my(a) + my(b)) / 2;
+    draw('path', { class: 'rel', d: `M${mx(a)} ${my(a)}Q${cx + nx * off} ${cy + ny * off} ${mx(b)} ${my(b)}` });
+    labels.push([cx + nx * off / 2, cy + ny * off / 2 + 4, l.label]);
   }
-  labels.forEach(([x, y, t]) => t && draw('text', { x, y, 'text-anchor': 'middle' }, short(t, 18)));
+  const over = svg.cloneNode(false); // ilişki adları kutuların üstünde kalır
+  over.setAttribute('class', 'over');
+  labels.forEach(([x, y, t]) => { if (!t) return; draw('text', { x, y, 'text-anchor': 'middle' }, short(t, 18)); over.append(svg.lastChild); });
 
+  const box = p => `left:${p.x}px;top:${p.y}px;width:${p.w}px;height:${p.h}px;--c:${p.hue}`;
+  const node = p => p.c ? h('button', { class: `node d${Math.min(p.d, 2)}`, style: box(p), title: p.c.text, onclick: () => editCard(p.c.id) },
+    !mind && h('small', {}, TYPES[p.c.type].name), h('span', { dir: 'auto' }, p.c.text || 'Adsız'))
+    : h('div', { class: 'node hub', style: box(p) }, isImg(src.cover) && h('img', { src: src.cover, alt: '' }), h('span', { dir: 'auto' }, src.title));
   const fold = p => {
-    const n = count(p.c); if (!n) return null;
-    const x = down || (st.map === 'zihin' && !p.d) ? p.x + W / 2 : p.x + (p.side > 0 ? W : 0), y = down || (st.map === 'zihin' && !p.d) ? p.y + H + 10 : p.y + H / 2;
-    return h('button', { class: 'knob', style: `left:${x}px;top:${y}px`, 'aria-expanded': String(!shut(p.c)), 'aria-label': `${short(p.c.text, 40)}: ${shut(p.c) ? n + ' notu aç' : 'kapat'}`, onclick: () => toggle(key(p.c)) }, shut(p.c) ? '+' + n : '−');
+    const n = p.c ? count(p.c) : 0; if (!n) return null;
+    const [x, y] = down || mind ? [mx(p), p.y + p.h] : [p.x + p.w, my(p)];
+    return h('button', { class: 'knob', style: `left:${x}px;top:${y}px;--c:${p.hue}`, 'aria-expanded': String(!shut(p.c)), 'aria-label': `${short(p.c.text, 40)}: ${shut(p.c) ? n + ' notu aç' : 'kapat'}`, onclick: () => toggle(key(p.c)) }, shut(p.c) ? n : '−');
   };
-  const inTree = roots.flatMap(function walk(c) { return [c, ...kidsOf(c.id).flatMap(walk)]; }), parents = inTree.filter(c => kidsOf(c.id).length).map(key);
-  const setAll = close => { st.closed = [...st.closed.filter(k => !parents.includes(k)), ...(close ? parents : [])]; remember(); renderView(); };
-  const zoom = z => { st.zoom = Math.min(1.6, Math.max(.3, z)); remember(); renderView(); };
-  const first = pos.get(roots[0].id);
-  return h('div', {},
-    h('div', { class: 'maptools' },
-      h('div', { role: 'group', 'aria-label': 'Şema biçimi' }, Object.entries(MAPS).map(([k, n]) => h('button', { class: 'plain', 'aria-pressed': String(st.map === k), onclick: () => { st.map = k; remember(); renderView(); } }, n))),
-      h('div', {}, h('button', { class: 'plain', onclick: () => setAll(false) }, 'Hepsini aç'), h('button', { class: 'plain', onclick: () => setAll(true) }, 'Hepsini kapat'),
-        h('button', { class: 'plain', 'aria-label': 'Uzaklaştır', onclick: () => zoom(st.zoom / 1.2) }, '−'), h('button', { class: 'plain', onclick: () => zoom(Math.min(1, ($('view').clientWidth - 4) / w)) }, 'Sığdır'), h('button', { class: 'plain', 'aria-label': 'Yakınlaştır', onclick: () => zoom(st.zoom * 1.2) }, '+'))),
-    h('div', { class: 'map', tabindex: 0, role: 'region', 'aria-label': 'Şema', 'data-key': [st.cur, st.focus, st.map].join(), 'data-x': first.x + W / 2, 'data-y': first.y + H / 2 },
-      h('div', { style: `width:${w}px;height:${ht}px;zoom:${st.zoom}` }, svg,
-        nodes.map(p => h('button', { class: 'node', style: `left:${p.x}px;top:${p.y}px;width:${W}px;height:${H}px`, title: p.c.text, onclick: () => editCard(p.c.id) },
-          h('small', { class: 'k', style: '--c:' + TYPES[p.c.type].c }, TYPES[p.c.type].name), h('span', {}, p.c.text || 'Adsız'))), nodes.map(fold).filter(Boolean))));
+  const inTree = roots.flatMap(function walk(c) { return [c, ...kidsOf(c.id).flatMap(walk)]; }), parents = inTree.filter(c => kidsOf(c.id).length).map(key), anyOpen = parents.some(k => !st.closed.includes(k));
+  const setAll = () => { st.closed = [...st.closed.filter(k => !parents.includes(k)), ...(anyOpen ? parents : [])]; remember(); renderView(); };
+  const map = h('div', { class: 'map ' + st.map, tabindex: 0, role: 'region', 'aria-label': 'Şema', 'data-key': [st.cur, st.focus, st.map].join(), 'data-w': w, 'data-h': ht, 'data-x': mx(top), 'data-y': my(top) },
+    h('div', { style: `width:${w}px;height:${ht}px;zoom:${st.zoom}` }, svg, nodes.map(node), over, nodes.map(fold).filter(Boolean)));
+  grab(map);
+  return h('div', { class: 'mapbox' },
+    h('div', { class: 'maptools', role: 'group', 'aria-label': 'Şema biçimi' }, Object.entries(MAPS).map(([k, n]) => h('button', { class: 'plain', 'aria-pressed': String(st.map === k), onclick: () => { st.map = k; remember(); renderView(); enter($('view').querySelector('.map')); } }, n))),
+    map,
+    h('div', { class: 'mapzoom' }, parents.length > 0 && h('button', { onclick: setAll }, anyOpen ? 'Dalları kapat' : 'Dalları aç'),
+      h('button', { 'aria-label': 'Uzaklaştır', onclick: () => zoomMap(map, st.zoom / 1.25) }, '−'), h('button', { onclick: () => fitMap(map, .25) }, 'Sığdır'), h('button', { 'aria-label': 'Yakınlaştır', onclick: () => zoomMap(map, st.zoom * 1.25) }, '+')));
+}
+// Fareyle tutup kaydırma, iki parmakla yakınlaştırma
+function grab(map) {
+  let from = null, moved = false, pinch = null;
+  map.addEventListener('pointerdown', e => { moved = false; if (e.pointerType === 'mouse' && !e.button) from = [e.clientX, e.clientY, map.scrollLeft, map.scrollTop]; });
+  map.addEventListener('pointermove', e => {
+    if (!from) return;
+    if (!e.buttons) { from = null; return; }
+    const dx = e.clientX - from[0], dy = e.clientY - from[1];
+    if (Math.hypot(dx, dy) > 5) moved = true;
+    if (moved) { map.scrollLeft = from[2] - dx; map.scrollTop = from[3] - dy; }
+  });
+  map.addEventListener('pointerup', () => { from = null; });
+  map.addEventListener('click', e => { if (moved) { e.stopPropagation(); e.preventDefault(); moved = false; } }, true);
+  const two = e => { const [a, b] = e.touches, r = map.getBoundingClientRect(); return [Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY), (a.clientX + b.clientX) / 2 - r.left, (a.clientY + b.clientY) / 2 - r.top]; };
+  map.addEventListener('touchstart', e => { if (e.touches.length === 2) pinch = [two(e)[0], st.zoom]; }, { passive: true });
+  map.addEventListener('touchmove', e => { if (!pinch || e.touches.length !== 2) return; e.preventDefault(); const [d, x, y] = two(e); zoomMap(map, pinch[1] * d / pinch[0], x, y); }, { passive: false });
+  map.addEventListener('touchend', () => { pinch = null; }, { passive: true });
 }
 
 function viewTime() {
@@ -317,10 +407,14 @@ const isVideo = u => /(^|\.)(youtube\.com|youtu\.be|vimeo\.com|dailymotion\.com)
 const SUP = '⁰¹²³⁴⁵⁶⁷⁸⁹', sup = n => String(n).replace(/\d/g, d => SUP[d]);
 const fit = el => { el.style.height = 'auto'; el.style.height = el.scrollHeight + 2 + 'px'; };
 
+let opened = []; // art arda açılan notlar
 function editCard(id) {
   flush();
   const c = card(id), dlg = $('cardDlg');
   if (!c) return;
+  if (!dlg.open) opened = [];
+  opened = opened.includes(id) ? opened.slice(0, opened.indexOf(id) + 1) : [...opened, id];
+  settle();
   const src = data.sources.get(c.sourceId), t = TYPES[c.type];
   const peers = cardsOf(c.sourceId).filter(o => o.id !== id).sort((a, b) => lower(a.text).localeCompare(lower(b.text), 'tr'));
   const later = () => { pending = c; clearTimeout(pendingTimer); pendingTimer = setTimeout(flush, 300); };
@@ -345,7 +439,7 @@ function editCard(id) {
     c[k] = v.slice(0, at) + sup(n) + (at < v.length ? v.slice(at) : '');
     (c.foots ||= []).push({ n, text: '' });
     redo();
-    dlg.querySelector('.foots li:last-child textarea').focus();
+    hint(dlg.querySelector('.foots li:last-child textarea'));
   };
   const dropFoot = i => () => {
     const [f] = c.foots.splice(i, 1), was = { text: c.text, note: c.note };
@@ -384,7 +478,7 @@ function editCard(id) {
     hits.replaceChildren(...list.map(o => h('button', { class: 'ref', onclick: () => { (c.links ||= []).push({ to: o.id, label: rel.value.trim() }); redo(); } }, h('small', {}, `${TYPES[o.type].name}, ${srcName(o)}`), short(o.text, 80))), ...(q && !list.length ? [empty('Bulunamadı.')] : []));
   } });
   const relBox = h('div', { class: 'adder', hidden: true }, rel, find, hits);
-  const show = (box, el) => () => { box.hidden = !box.hidden; if (!box.hidden) el.focus(); };
+  const show = (box, el) => () => { box.hidden = !box.hidden; if (!box.hidden) hint(el); };
   const jump = (o, l) => { const m = [l, o.sourceId !== c.sourceId && srcName(o)].filter(Boolean).join(', '); return h('button', { class: 'ref', onclick: () => editCard(o.id) }, m && h('small', {}, m), short(o.text, 80)); };
   const back = others.flatMap(o => (o.links || []).filter(l => l.to === id).map(l => [o, l.label])), kids = kidsOf(id);
   // Aynı ad başka kaynakta da geçiyorsa kendiliğinden gösterilir.
@@ -393,7 +487,7 @@ function editCard(id) {
   const links = (c.links || []).map((l, i) => [card(l.to), l.label, i]).filter(([o]) => o);
 
   dlg.replaceChildren(...[
-    h('div', { class: 'sheet-top' }, h('span', { class: 'k grow', style: '--c:' + t.c }, t.name + (c.loc ? `, ${lower(SOURCES[src.type].loc)} ${c.loc}` : '')), h('button', { class: 'plain', onclick: () => dlg.close() }, 'Kapat')),
+    h('div', { class: 'sheet-top' }, h('span', { class: 'k grow', style: '--c:' + t.c }, t.name + (!c.loc ? '' : c.mark?.c != null ? ', ' + c.loc : `, ${lower(SOURCES[src.type].loc)} ${c.loc}`)), h('button', { class: 'plain', onclick: () => dlg.close() }, 'Kapat')),
     area('text', 'big t-' + c.type, t.text), area('note', 'body', t.note),
     c.type === 'tablo' && h('div', {},
       h('div', { class: 'tbl' }, h('table', {}, c.rows.map((r, i) => h('tr', {}, r.map((x, j) => h('td', {}, h('textarea', { rows: 1, dir: 'auto', value: x, 'aria-label': `${i + 1}. satır ${j + 1}. sütun`, oninput: e => { r[j] = e.target.value; later(); fit(e.target); } }))))))),
@@ -404,7 +498,7 @@ function editCard(id) {
         c.rows[0].length > 1 && !c.rows.some(r => r.at(-1)) && h('button', { class: 'plain', onclick: () => { c.rows.forEach(r => r.pop()); redo(); } }, 'Boş sütunu sil'))),
     c.foots?.length > 0 && h('div', { class: 'group' }, h('h2', {}, 'Dipnotlar'), h('ol', { class: 'foots' }, c.foots.map((f, i) => h('li', {}, h('span', {}, f.n + '.'),
       h('textarea', { rows: 1, dir: 'auto', value: f.text, placeholder: 'Dipnotu yaz', 'aria-label': f.n + '. dipnot', oninput: e => { f.text = e.target.value; later(); fit(e.target); } }), h('button', { class: 'plain', onclick: dropFoot(i) }, 'Kaldır'))))),
-    (c.images || []).map((im, i) => h('figure', {}, h('img', { src: im, alt: `${i + 1}. fotoğraf` }), h('div', { class: 'row' }, h('button', { class: 'plain', onclick: readPhoto(im) }, 'Yazıya çevir'), h('button', { class: 'plain', onclick: drop('images', i, 'Fotoğraf kaldırıldı.') }, 'Kaldır')))),
+    (c.images || []).map((im, i) => h('figure', {}, h('button', { class: 'pic', 'aria-label': `${i + 1}. fotoğrafı büyüt`, onclick: () => zoomImg(im) }, h('img', { src: im, alt: `${i + 1}. fotoğraf` })), h('div', { class: 'row' }, h('button', { class: 'plain', onclick: readPhoto(im) }, 'Yazıya çevir'), h('button', { class: 'plain', onclick: drop('images', i, 'Fotoğraf kaldırıldı.') }, 'Kaldır')))),
     c.urls?.length > 0 && h('div', { class: 'group' }, h('h2', {}, 'Web ve video'), c.urls.map((u, i) => h('div', { class: 'item' },
       h('a', { href: u.url, target: '_blank', rel: 'noopener noreferrer' }, h('small', {}, (isVideo(u.url) ? 'Video, ' : '') + new URL(u.url).hostname.replace(/^www\./, '')), u.title || short(u.url, 60)),
       h('button', { class: 'plain', onclick: drop('urls', i, 'Bağlantı kaldırıldı.') }, 'Kaldır')))),
@@ -412,7 +506,8 @@ function editCard(id) {
       links.map(([o, l, i]) => h('div', { class: 'item' }, jump(o, l), h('button', { class: 'plain', onclick: drop('links', i, 'Bağ kaldırıldı.') }, 'Kaldır'))), back.map(([o, l]) => h('div', { class: 'item' }, jump(o, l))), same.map(o => h('div', { class: 'item' }, jump(o, 'Aynı ad')))),
     kids.length > 0 && h('div', { class: 'group' }, h('h2', {}, 'İçindekiler'), kids.map(k => h('div', { class: 'item' }, jump(k)))),
     photo, h('div', { class: 'tools' },
-      h('button', { class: 'plain', onclick: () => { st.cur = c.sourceId; dlg.close(); go(id); openCapture(); $('capText').focus(); } }, 'İçine not ekle'),
+      c.mark && src.file && h('button', { class: 'plain', onclick: () => { dlg.close(); openReader(src, c.mark); } }, 'Kitapta göster'),
+      h('button', { class: 'plain', onclick: () => { st.cur = c.sourceId; dlg.close(); $('reader').close(); document.body.classList.remove('side-open'); go(id); openCapture(); hint($('capText')); } }, 'İçine not ekle'),
       h('button', { class: 'plain', onclick: addFoot }, 'Dipnot ekle'),
       h('button', { class: 'plain', onclick: () => photo.click() }, 'Fotoğraf ekle'),
       h('button', { class: 'plain', onclick: show(urlBox, url) }, 'Web / video ekle'),
@@ -458,19 +553,83 @@ async function readText(image, say) {
   } catch (e) { console.error(e); toast('Yazı okunamadı. İlk kullanımda internet gerekir.'); return null; } finally { worker?.terminate(); }
 }
 
+// Silinenler çöp kutusunda bekler; kutu boşaltılınca yalnızca içi boş bir silindi işareti kalır.
 async function removeCard(c) {
   await flush();
   const kids = kidsOf(c.id); // içindekiler silinmez, bir üste çıkar
-  c.deleted = true;
+  Object.assign(c, { deleted: true, bin: 'tek', was: kids.map(k => k.id) });
   kids.forEach(k => { k.parentId = c.parentId || null; });
-  await write([c, ...kids].map(x => ['cards', stamp(x)]));
+  if (!await write([c, ...kids].map(x => ['cards', stamp(x)]))) return;
   render();
-  toast(kids.length ? 'Not silindi, içindekiler bir üste taşındı.' : 'Not silindi.', 'Geri al', async () => {
-    c.deleted = false;
-    kids.forEach(k => { k.parentId = c.id; });
-    await write([c, ...kids].map(x => ['cards', stamp(x)]));
-    render();
-  });
+  toast('Çöp kutusuna taşındı');
+}
+async function removeSource(s) {
+  await flush();
+  const cs = cardsOf(s.id);
+  s.deleted = true;
+  cs.forEach(c => { c.deleted = true; c.bin = s.id; });
+  if (!await write([['sources', stamp(s)], ...cs.map(c => ['cards', stamp(c)])])) return;
+  render();
+  toast('Çöp kutusuna taşındı');
+}
+const binned = s => [...data.cards.values()].filter(c => c.sourceId === s.id && c.deleted && !c.purged && c.bin !== 'tek');
+const inBin = () => [...[...data.sources.values()].filter(s => s.deleted && !s.purged).map(s => ['sources', s]),
+  ...[...data.cards.values()].filter(c => c.deleted && !c.purged && data.sources.get(c.sourceId) && !data.sources.get(c.sourceId).deleted).map(c => ['cards', c])].sort((a, b) => b[1].updated - a[1].updated);
+async function restore(store, x) {
+  x.deleted = false;
+  const more = store === 'sources' ? binned(x) : (Array.isArray(x.was) ? x.was : []).map(card).filter(k => k && (k.parentId || null) === (x.parentId || null));
+  more.forEach(c => { if (store === 'sources') { c.deleted = false; delete c.bin; } else c.parentId = x.id; });
+  delete x.bin; delete x.was;
+  await write([[store, stamp(x)], ...more.map(c => ['cards', stamp(c)])]);
+  render(); trash();
+}
+async function emptyBin() {
+  const list = inBin();
+  if (!confirm(`Çöp kutusundaki ${list.length} öğe kalıcı olarak silinsin mi? Bu geri alınamaz.`)) return;
+  const bare = (x, more) => stamp({ id: x.id, created: x.created, updated: x.updated, type: x.type, deleted: true, purged: true, ...more });
+  const files = list.map(([, x]) => x.file?.ref).filter(Boolean);
+  const rows = list.flatMap(([k, x]) => k === 'cards' ? [[k, bare(x, { sourceId: x.sourceId, text: '' })]]
+    : [[k, bare(x, { title: '' })], ...[...data.cards.values()].filter(c => c.sourceId === x.id && !c.purged).map(c => ['cards', bare(c, { sourceId: x.id, text: '' })])]);
+  if (!await write(rows)) return;
+  for (const ref of files) dropFile(ref);
+  trash();
+}
+function trash() {
+  const list = inBin();
+  $('setDlg').replaceChildren(h('div', { class: 'form' }, h('h2', {}, 'Çöp kutusu'),
+    list.length ? h('div', {}, list.map(([k, x]) => h('div', { class: 'item bin' }, h('span', { class: 'grow' },
+      h('small', {}, k === 'sources' ? `Kaynak, ${binned(x).length} not` : `${TYPES[x.type].name}, ${data.sources.get(x.sourceId).title}`), short(k === 'sources' ? x.title : x.text, 90)),
+      h('button', { class: 'plain', onclick: () => restore(k, x) }, 'Geri al')))) : h('p', { class: 'cap' }, 'Çöp kutusu boş.'),
+    h('div', { class: 'foot' }, h('button', { onclick: settings }, '‹ Ayarlar'), list.length > 0 && h('button', { class: 'quiet danger', onclick: emptyBin }, 'Çöpü boşalt'))));
+  if (!$('setDlg').open) $('setDlg').showModal();
+}
+
+// ---------- Kaynağın seçenekleri: basılı tutunca (bilgisayarda sağ tık) ----------
+let held = false;
+function holdable(id) {
+  if (id === 'all') return {};
+  let t, x, y;
+  const show = () => { clearTimeout(t); if (!$('menuDlg').open) sourceMenu(data.sources.get(id)); };
+  const stop = () => clearTimeout(t);
+  return {
+    onpointerdown: e => { held = false; clearTimeout(t); if (e.pointerType === 'mouse') return; x = e.clientX; y = e.clientY; t = setTimeout(() => { held = true; navigator.vibrate?.(12); show(); }, 480); },
+    onpointermove: e => { if (Math.hypot(e.clientX - x, e.clientY - y) > 10) stop(); },
+    onpointerup: stop, onpointercancel: stop, onpointerleave: stop,
+    oncontextmenu: e => { e.preventDefault(); if (e.pointerType === 'touch') held = true; show(); },
+  };
+}
+function sourceMenu(s) {
+  const dlg = $('menuDlg'), pick = filePicker(async f => { dlg.close(); await addFile(s, f); });
+  const act = f => () => { dlg.close(); f(); };
+  dlg.replaceChildren(h('p', { class: 'cap' }, short(s.title, 70)), pick,
+    s.file ? h('button', { onclick: act(() => openReader(s)) }, 'Kitabı aç') : h('button', { onclick: () => pick.click() }, 'PDF veya e-kitap ekle'),
+    h('button', { onclick: act(() => editSource(s)) }, 'Düzenle'), h('button', { class: 'danger', onclick: act(() => removeSource(s)) }, 'Sil'));
+  dlg.showModal();
+}
+function zoomImg(src) {
+  const dlg = $('zoomDlg');
+  dlg.replaceChildren(h('button', { class: 'pic', 'aria-label': 'Kapat', onclick: () => dlg.close() }, h('img', { src, alt: 'Büyük fotoğraf' })));
+  dlg.showModal();
 }
 
 // ---------- Kaynak penceresi ----------
@@ -480,13 +639,21 @@ function editSource(s) {
   let cover = isImg(s?.cover) ? s.cover : null;
   const pick = h('input', { type: 'file', accept: 'image/*', hidden: true, onchange: async e => {
     if (!e.target.files[0]) return;
-    try { cover = await shrink(e.target.files[0], 700); showCover(); } catch { toast('Bu fotoğraf açılamadı.'); }
+    try { cover = await shrink(e.target.files[0], 1200); showCover(); } catch { toast('Bu fotoğraf açılamadı.'); }
   } });
   const coverBox = h('div', { class: 'row' });
   const showCover = () => coverBox.replaceChildren(...[cover && h('img', { class: 'bubble big', src: cover, alt: 'Seçilen fotoğraf' }),
     h('button', { type: 'button', onclick: () => pick.click() }, cover ? 'Değiştir' : 'Fotoğraf ekle'),
     cover && h('button', { type: 'button', class: 'plain', onclick: () => { cover = null; pick.value = ''; showCover(); } }, 'Kaldır')].filter(Boolean));
   showCover();
+  let book = null, unbook = false;
+  const fileBox = h('div', { class: 'row' }), pickBook = filePicker(f => { book = f; unbook = false; if (!title.value.trim()) title.value = f.name.replace(/\.(pdf|epub)$/i, '').replace(/_/g, ' '); showBook(); });
+  const showBook = () => {
+    const name = book?.name || (!unbook && s?.file?.name);
+    fileBox.replaceChildren(...[name && h('span', { class: 'grow' }, short(name, 40)), h('button', { type: 'button', onclick: () => pickBook.click() }, name ? 'Değiştir' : 'Dosya ekle'),
+      name && h('button', { type: 'button', class: 'plain', onclick: () => { book = null; unbook = true; showBook(); } }, 'Kaldır')].filter(Boolean));
+  };
+  showBook();
   let theme = THEMES[s?.theme] ? s.theme : '';
   const colors = h('div', { class: 'swatches' });
   const paint = () => colors.replaceChildren(...swatches(theme, 'Genel ayar', k => { theme = k; paint(); }));
@@ -498,25 +665,24 @@ function editSource(s) {
     const x = s || { id: uid(), created: Date.now() };
     Object.assign(x, { title: title.value.trim(), author: author.value.trim(), type: type.value, theme });
     if (cover) x.cover = cover; else delete x.cover;
+    const old = x.file;
+    if (unbook && !book) delete x.file;
     dlg.close();
     await save('sources', x);
+    if (unbook && !book && old) dropFile(old.ref);
+    if (book) await addFile(x, book);
     if (!s) { st.cur = x.id; st.focus = st.filter = null; document.body.classList.remove('side-open'); }
     render();
   } }, h('h2', {}, s ? 'Kaynağı düzenle' : 'Yeni kaynak'),
     h('label', {}, 'Ne okuyorsun?', type), h('label', {}, 'Adı', title), h('label', {}, 'Yazar, müfessir veya yayın', author),
     h('div', {}, h('p', { class: 'cap' }, 'Kapak fotoğrafı'), pick, coverBox),
+    h('div', {}, h('p', { class: 'cap' }, 'PDF veya e-kitap (EPUB)'), pickBook, fileBox),
     h('div', {}, h('p', { class: 'cap' }, 'Bu kaynağın rengi'), colors),
-    h('div', { class: 'foot' }, s ? h('button', { type: 'button', class: 'quiet danger', onclick: async () => {
-      const cs = cardsOf(s.id);
-      if (!confirm(`“${s.title}” ve içindeki ${cs.length} not silinsin mi?`)) return;
-      dlg.close();
-      const mark = async v => { s.deleted = v; cs.forEach(c => { c.deleted = v; }); await write([['sources', stamp(s)], ...cs.map(c => ['cards', stamp(c)])]); render(); };
-      await mark(true);
-      toast('Kaynak silindi.', 'Geri al', () => mark(false));
-    } }, 'Kaynağı sil') : h('span'),
+    h('div', { class: 'foot' }, h('span'),
       h('div', { class: 'row' }, h('button', { type: 'button', onclick: () => dlg.close() }, 'Vazgeç'), h('button', { class: 'primary' }, 'Kaydet')))));
   dlg.showModal();
-  title.focus();
+  dlg.scrollTop = 0;
+  if (touch.matches) dlg.focus(); else title.focus();
 }
 
 // ---------- Yedek ----------
@@ -544,7 +710,8 @@ async function mergeIn(j, quiet) {
   const ok = x => x && typeof x.id === 'string' && Number.isFinite(x.updated) && Number.isFinite(x.created);
   const list = (a, test) => !a || (Array.isArray(a) && a.every(test));
   const srcs = j.sources.filter(s => ok(s) && SOURCES[s.type] && newer('sources', s));
-  for (const s of srcs) if (s.cover && !isImg(s.cover)) delete s.cover;
+  for (const s of srcs) { if (s.cover && !isImg(s.cover)) delete s.cover; if (s.file && !okFile(s.file)) delete s.file; }
+  for (const c of j.cards) if (c?.mark && !okMark(c.mark)) delete c.mark;
   const known = new Set([...data.sources.keys(), ...srcs.map(s => s.id)]);
   const cs = j.cards.filter(ok).map(upgrade).filter(c => TYPES[c.type] && known.has(c.sourceId) && newer('cards', c)
     && list(c.images, i => String(i).startsWith('data:image/')) && list(c.urls, u => webUrl(u?.url)) && list(c.links, l => typeof l?.to === 'string')
@@ -622,19 +789,20 @@ async function syncOnce() {
     for (const x of structuredClone([...data[s].values()])) {
       if (all.get(x.id)?.updated >= x.updated) continue;
       changed = true;
-      if (x.deleted) { delete x.images; delete x.cover; }
+      if (x.purged) { delete x.images; delete x.cover; }
       if (isImg(x.cover)) { const ref = await refOf(x.cover); pics.set(ref, x.cover); x.cover = ref; }
       for (const [i, img] of (x.images || []).entries()) { const ref = await refOf(img); pics.set(ref, img); x.images[i] = ref; }
       all.set(x.id, x);
     }
     out[s] = [...all.values()];
   }
-  if (!changed) return;
+  if (!changed) return sendFiles(tree);
   for (const [ref, img] of pics) {
     if (tree.has('images/' + ref)) continue;
     await gh('/contents/images/' + ref, { method: 'PUT', body: { message: 'Fotoğraf', content: img.slice(img.indexOf(',') + 1) } }).catch(e => { if (e.status !== 422) throw e; }); // 422: başka cihaz yüklemiş
   }
   await gh('/contents/notlar.json', { method: 'PUT', body: { message: 'Notlar', content: toB64(JSON.stringify(out)), ...(sha && { sha }) } });
+  await sendFiles(tree); // notlar önce gider, büyük kitap dosyaları onları bekletmez
 }
 
 let syncing = null, syncAgain = false, syncTimer;
@@ -719,14 +887,14 @@ const swatches = (now, none, pick) => Object.entries(THEMES).map(([k, n]) => h('
 function settings() {
   const last = +localStorage.getItem('yedek'), langSel = h('select', { onchange: e => localStorage.setItem('dil', e.target.value) }, Object.entries(LANGS).map(([k, n]) => h('option', { value: k, selected: k === lang() }, n)));
   $('setDlg').replaceChildren(h('div', { class: 'form' },
-    h('h2', {}, 'Genel renk'), h('p', { class: 'cap' }, 'Bir kaynağa ayrı renk vermek için onun sayfasında Düzenle’ye bas.'),
+    h('h2', {}, 'Genel renk'), h('p', { class: 'cap' }, 'Bir kaynağa ayrı renk vermek için kitaplıkta ona basılı tut (bilgisayarda sağ tıkla), Düzenle’ye bas.'),
     h('div', { class: 'swatches' }, swatches(mainTheme(), 'Otomatik', k => { localStorage.setItem('tema', k); render(); settings(); })),
     h('label', {}, 'Fotoğraftan yazı çıkarma dili', langSel),
     h('h2', {}, 'Telefon ve bilgisayarı eşitle'), syncBox(),
     h('h2', {}, 'Yedek'),
-    h('p', {}, 'Notların bu tarayıcıda kayıtlı. ' + (last ? 'Son yedek: ' + new Date(last).toLocaleDateString('tr') + '.' : 'Henüz yedek almadın.')),
+    h('p', {}, 'Notların bu tarayıcıda kayıtlı. ' + (last ? 'Son yedek: ' + new Date(last).toLocaleDateString('tr') + '.' : 'Henüz yedek almadın.') + ' PDF ve e-kitap dosyaları yedeğe girmez.'),
     h('div', { class: 'row' }, h('button', { onclick: exportAll }, 'Yedek al'), h('button', { onclick: () => $('importFile').click() }, 'Yedek yükle')),
-    h('div', { class: 'foot' }, h('span'), h('button', { class: 'primary', onclick: () => $('setDlg').close() }, 'Tamam'))));
+    h('div', { class: 'foot' }, h('button', { class: 'plain', onclick: trash }, 'Çöp kutusu' + (inBin().length ? ` (${inBin().length})` : '')), h('button', { class: 'primary', onclick: () => $('setDlg').close() }, 'Tamam'))));
   if (!$('setDlg').open) $('setDlg').showModal();
 }
 
@@ -747,10 +915,10 @@ $('capture').addEventListener('submit', async e => {
   st.closed = st.closed.filter(k => ![c.sourceId + ':' + c.type, c.parentId, 'm:' + c.parentId].includes(k));
   render();
   if (c.type === 'tablo') return editCard(c.id);
-  $('capText').focus();
-  toast('Kaydedildi.', 'Notu aç', () => editCard(c.id));
+  if (touch.matches) { document.activeElement?.blur(); closeCapture(); } else $('capText').focus();
+  toast('Kaydedildi');
 });
-$('capture').addEventListener('focusin', openCapture);
+$('capOpen').onclick = () => { openCapture(); hint($('capText')); };
 $('capture').addEventListener('input', draft);
 $('capture').addEventListener('keydown', e => {
   if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); $('capture').requestSubmit(); }
@@ -769,18 +937,58 @@ $('capFile').onchange = async e => {
   } catch { toast('Bu fotoğraf açılamadı.'); }
   btn.disabled = false; btn.textContent = 'Fotoğraftan yaz';
 };
-$('searchBtn').onclick = () => { const s = $('search'); s.hidden = !s.hidden; if (s.hidden) { s.value = st.q = ''; renderView(); } else s.focus(); };
+const closeSearch = () => { $('search').hidden = true; $('search').value = st.q = ''; renderView(); };
+$('searchBtn').onclick = () => { if (!$('search').hidden) return closeSearch(); $('search').hidden = false; $('search').focus(); };
 $('search').addEventListener('input', e => { st.q = e.target.value.trim(); renderView(); });
 $('newSource').onclick = () => editSource();
-$('editSource').onclick = () => editSource(data.sources.get(st.cur));
+$('readBtn').onclick = () => openReader(data.sources.get(st.cur));
+$('coverBtn').onclick = () => zoomImg($('cover').src);
 $('settings').onclick = settings;
-$('openSide').onclick = () => document.body.classList.add('side-open');
+const openLib = () => { document.body.classList.add('side-open'); enter($('side'), -36); };
+$('openSide').onclick = openLib;
 $('importFile').onchange = async e => { const f = e.target.files[0]; if (f) { $('setDlg').close(); await importAll(f); } e.target.value = ''; };
 let stale = false;
 const refresh = async () => { stale = false; await loadAll(); render(); };
-const dialogs = [...document.querySelectorAll('dialog')];
+const dialogs = [...document.querySelectorAll('dialog')]; // sayfadaki sıra, üst üste açılma sırasıdır
 for (const d of dialogs) d.addEventListener('pointerdown', e => { const r = d.getBoundingClientRect(); if (e.target === d && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom)) d.close(); });
-$('cardDlg').addEventListener('close', async () => { await flush(); if (stale) await refresh(); else render(); });
+$('cardDlg').addEventListener('close', async () => { await flush(); if (stale) await refresh(); else render(); RD?.paint?.(); });
+$('cardDlg').addEventListener('cancel', e => { if (opened.length > 1) { e.preventDefault(); cardBack(); } });
+$('reader').addEventListener('close', async () => { if ($('reader').open) return; await endReader(); if (stale) await refresh(); else render(); });
+
+// ---------- Telefonun geri tuşu ----------
+// Açık olan her katman tarayıcı geçmişinde bir adımdır; geri tuşu en üsttekini kapatır.
+const cardBack = () => { opened.pop(); if (card(opened.at(-1))) editCard(opened.at(-1)); else $('cardDlg').close(); };
+function layers() {
+  const out = [], lib = phone.matches && document.body.classList.contains('side-open');
+  if (phone.matches && !lib) out.push(openLib);
+  if (!lib) {
+    if (st.view !== 'defter') out.push(() => { st.view = 'defter'; render(); enter($('view'), 0, 8); });
+    trail.forEach(() => out.push(() => { trail.pop(); st.focus = trail.at(-1) || null; render(); enter($('view'), 0, 8); }));
+    if (!$('search').hidden) out.push(closeSearch);
+    if (phone.matches && $('capture').classList.contains('open')) out.push(() => { document.activeElement?.blur(); closeCapture(); });
+  }
+  for (const d of dialogs) if (d.open) { if (d.id === 'cardDlg') opened.slice(1).forEach(() => out.push(cardBack)); out.push(d.id === 'cardDlg' && opened.length > 1 ? cardBack : () => d.close()); }
+  return out;
+}
+let depth = 0, moving = 0, settleTimer;
+function settle() {
+  clearTimeout(settleTimer);
+  settleTimer = setTimeout(() => {
+    if (moving) return;
+    const want = layers().length;
+    while (depth < want) history.pushState({ n: ++depth }, '');
+    if (depth > want) { moving = setTimeout(() => { moving = 0; }, 800); history.go(want - depth); }
+  });
+}
+history.replaceState({ n: 0 }, '');
+addEventListener('popstate', e => {
+  depth = e.state?.n || 0;
+  if (moving) { clearTimeout(moving); moving = 0; return settle(); }
+  for (let i = 0, l; i < 30 && (l = layers()).length > depth; i++) l.pop()();
+  settle();
+});
+const watch = new MutationObserver(settle);
+for (const [el, a] of [[document.body, 'class'], [$('capture'), 'class'], [$('search'), 'hidden'], ...dialogs.map(d => [d, 'open'])]) watch.observe(el, { attributes: true, attributeFilter: [a] });
 document.addEventListener('visibilitychange', async () => { if (document.hidden) await flush(); if (db) sync(); });
 addEventListener('online', () => { if (db) sync(); });
 setInterval(() => { if (db && !document.hidden) sync(); }, 180000);
@@ -793,7 +1001,7 @@ if (channel) channel.onmessage = () => { if (dialogs.some(d => d.open)) stale = 
     await loadAll();
     if (!data.sources.size) await seed();
     JSON.parse(localStorage.getItem('taslak') || '[]').forEach((v, i) => { $(CAP[i]).value = v; });
-    if (matchMedia('(max-width: 760px)').matches) document.body.classList.add('side-open'); // telefonda önce kitaplık
+    if (phone.matches) document.body.classList.add('side-open'); // telefonda önce kitaplık
     render();
     syncInfo(); sync();
     navigator.storage?.persist?.();
