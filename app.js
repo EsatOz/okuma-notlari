@@ -17,7 +17,8 @@ const SOURCES = {
   dergi:  { name: 'Dergi', loc: 'Sayı / sayfa' },
   diger:  { name: 'Diğer', loc: 'Yer' },
 };
-const VIEWS = { defter: 'Defter', sema: 'Şema', zaman: 'Zaman' };
+const VIEWS = { defter: 'Defter', sema: 'Şema', zaman: 'Zaman', ozet: 'Özet' };
+const STATES = { okuyorum: 'Okuyorum', bitti: 'Bitti', okuyacagim: 'Okuyacağım' };
 
 // ---------- Yardımcılar ----------
 const $ = id => document.getElementById(id);
@@ -111,7 +112,7 @@ const st = Object.assign({ cur: null, view: 'defter', type: 'not', closed: [], m
 if (!VIEWS[st.view]) st.view = 'defter';
 if (!TYPES[st.type]) st.type = 'not';
 const remember = () => localStorage.setItem('durum', JSON.stringify({ cur: st.cur, view: st.view, type: st.type, closed: st.closed, map: st.map, zoom: st.zoom }));
-const into = () => st.cur !== 'all' && st.view !== 'zaman' ? card(st.focus) : null;
+const into = () => st.cur !== 'all' && !['zaman', 'ozet'].includes(st.view) ? card(st.focus) : null;
 const toggle = key => { st.closed = st.closed.includes(key) ? st.closed.filter(k => k !== key) : [...st.closed, key]; remember(); renderView(); };
 
 // ---------- Ekran ----------
@@ -125,25 +126,27 @@ function render() {
   document.body.classList.toggle('wide', st.view === 'sema');
 
   if (!st.focus) trail = [];
-  const item = (id, name, n, theme, cover) => h('button', { 'aria-current': String(st.cur === id), ...holdable(id), onclick: () => {
+  const item = (id, name, n, theme, cover, state) => h('button', { 'aria-current': String(st.cur === id), ...holdable(id), onclick: () => {
     if (held) { held = false; return; }
     const same = st.cur === id && !phone.matches;
     st.cur = id; st.focus = null; document.body.classList.remove('side-open'); render(); scrollTo(0, 0);
     if (!same) enter(document.querySelector('main'), phone.matches ? 36 : 0, phone.matches ? 0 : 8);
-  } }, isImg(cover) ? h('img', { class: 'bubble', src: cover, alt: '' }) : THEMES[theme] && h('span', { class: 'dot', 'data-theme': theme }), h('span', { class: 'grow' }, name), h('small', {}, n));
-  const srcItem = s => h('div', { class: 'src' }, item(s.id, s.title, cardsOf(s.id).length, s.theme, s.cover), h('button', { class: 'more', 'aria-label': s.title + ': seçenekler', onclick: () => sourceMenu(s) }, '⋯'));
+  } }, isImg(cover) ? h('img', { class: 'bubble', src: cover, alt: '' }) : THEMES[theme] && h('span', { class: 'dot', 'data-theme': theme }), h('span', { class: 'grow' }, name, state && h('small', { class: 'state' }, state)), h('small', {}, n));
+  const srcItem = s => h('div', { class: 'src' }, item(s.id, s.title, cardsOf(s.id).length, s.theme, s.cover, STATES[s.status]), h('button', { class: 'more', 'aria-label': s.title + ': seçenekler', onclick: () => sourceMenu(s) }, '⋯'));
   $('sources').replaceChildren(...Object.entries(SOURCES).flatMap(([k, t]) => {
-    const list = sources().filter(s => s.type === k);
+    const rank = s => s.status === 'okuyorum' ? 0 : s.status === 'bitti' ? 2 : 1; // okunan üstte, biten altta
+    const list = sources().filter(s => s.type === k).sort((a, b) => rank(a) - rank(b));
     return list.length ? [h('h2', {}, t.name), ...list.map(srcItem)] : [];
   }), h('hr'), item('all', 'Tüm notlar', cardsOf('all').length));
 
   $('title').textContent = all ? 'Tüm notlar' : src.title;
-  $('subtitle').textContent = all ? (sources().length ? '' : 'Başlamak için soldan bir kaynak ekle.') : src.author || '';
+  $('subtitle').textContent = all ? (sources().length ? '' : 'Başlamak için soldan bir kaynak ekle.') : [src.author, STATES[src.status]].filter(Boolean).join(' · ');
   $('coverBtn').hidden = !isImg(src?.cover);
   if (isImg(src?.cover)) $('cover').src = src.cover; else $('cover').removeAttribute('src');
   $('readBtn').hidden = !src?.file;
   $('readBtn').textContent = src?.file?.at ? 'Okumaya devam et' : 'Kitabı aç';
-  $('capture').hidden = all;
+  $('capture').hidden = all || st.view === 'ozet';
+  if (st.view === 'ozet') $('capture').classList.remove('open');
   $('tabs').hidden = all;
   $('tabs').replaceChildren(...Object.entries(VIEWS).map(([k, n]) => h('button', { 'aria-pressed': String(st.view === k), onclick: () => { if (st.view === k) return; st.view = k; render(); enter($('view'), 0, 8); } }, n)));
 
@@ -168,12 +171,14 @@ let trail = []; // içine girilen notlar; telefonun geri tuşu buradan döner
 function go(id) {
   trail = !id ? [] : trail.includes(id) ? trail.slice(0, trail.indexOf(id) + 1) : [...trail, id];
   st.focus = id;
-  if (st.view === 'zaman') st.view = 'defter';
+  if (st.view === 'zaman' || st.view === 'ozet') st.view = 'defter';
   render(); scrollTo(0, 0); enter($('view'), 0, 8);
 }
 function renderView() {
   const old = $('view').querySelector('.map'), x = old?.scrollLeft, y = old?.scrollTop;
-  $('view').replaceChildren(st.q ? viewSearch() : { defter: viewBook, sema: viewMap, zaman: viewTime }[st.view]());
+  $('view').replaceChildren(st.q ? viewSearch() : { defter: viewBook, sema: viewMap, zaman: viewTime, ozet: viewSum }[st.view]());
+  const sum = $('view').querySelector('#summary');
+  if (sum) fit(sum);
   const map = $('view').querySelector('.map');
   if (!map) return;
   if (old && old.dataset.key === map.dataset.key) { map.scrollLeft = x; map.scrollTop = y; }
@@ -397,9 +402,62 @@ function viewTime() {
     h('button', { class: 'plain', disabled: i === list.length - 1, 'aria-label': 'Sonraya al', onclick: () => move(i, 1) }, '↓')))));
 }
 
+// ---------- Özet ----------
+// Üstte okurun kendi özeti, altında notlarından derlenen küçük özet.
+const page = c => parseInt(String(c.loc || '').match(/\d+/)?.[0] ?? 1e9, 10);
+const digest = id => ['kavram', 'alinti', 'kisi', 'olay', 'not', 'tablo', 'arastir'].map(k => [k, cardsOf(id)
+  .filter(c => c.type === k && (k !== 'arastir' || c.note)) // cevabı bulunmamış sorular özete girmez
+  .sort((a, b) => (k === 'olay' ? (a.order || 0) - (b.order || 0) : page(a) - page(b)) || a.created - b.created)]).filter(([, l]) => l.length);
+const digestName = k => ({ kavram: 'Kavramlar', arastir: 'Araştırdıklarım' }[k] || TYPES[k].many);
+const inside = c => card(c.parentId) && h('small', { dir: 'auto' }, `“${short(card(c.parentId).text, 40)}” içinde`);
+function viewSum() {
+  const id = st.cur, s = data.sources.get(id), list = digest(id);
+  const box = h('textarea', { id: 'summary', dir: 'auto', rows: 1, value: s.summary || '', placeholder: 'Bu kitaptan sende kalan ne? Kendi cümlelerinle yaz.'.replace('kitaptan', { sure: 'sureden', makale: 'makaleden', dergi: 'dergiden', diger: 'kaynaktan' }[s.type] || 'kitaptan'), 'aria-label': 'Özetim',
+    oninput: e => {
+      const y = scrollY; fit(e.target); scrollTo(0, y);
+      data.sources.get(id).summary = e.target.value;
+      pendingSum = { id, text: e.target.value }; clearTimeout(pendingTimer); pendingTimer = setTimeout(flush, 500);
+    },
+    onblur: async () => { await flush(); if (stale && !dialogs.some(d => d.open)) await refresh(); } });
+  return h('div', { class: 'sum' },
+    h('div', { class: 'row' }, h('h2', { class: 'grow' }, 'Özetim'), h('button', { class: 'plain', onclick: () => printSum(id) }, 'PDF olarak al')), box,
+    list.length > 0 && h('div', { class: 'digest' }, h('p', { class: 'cap' }, 'Notlarından derlenen'), list.map(([k, cs]) => h('div', {}, h('h3', {}, digestName(k)),
+      h('ul', {}, cs.map(c => h('li', { class: 't-' + k }, h('button', { onclick: () => editCard(c.id) }, h('span', { class: 'grow' },
+        h('span', { class: 'what', dir: 'auto' }, c.text || 'Adsız'), c.note && h('span', { class: 'why', dir: 'auto' }, c.note), inside(c)), c.loc && h('small', {}, c.loc)))))))));
+}
+// Kâğıda ya da PDF'e giden düzen; ekranda görünmez.
+async function printSum(id) {
+  await flush();
+  $('paper')?.remove();
+  const s = data.sources.get(id), loc = SOURCES[s.type].loc, old = document.title;
+  const paper = h('div', { id: 'paper' },
+    h('div', { class: 'head' }, h('div', { class: 'grow' }, h('h1', { dir: 'auto' }, s.title), s.author && h('p', { dir: 'auto' }, s.author)), isImg(s.cover) && h('img', { src: s.cover, alt: '' })),
+    s.summary?.trim() && h('div', { class: 'mine', dir: 'auto' }, s.summary.trim()),
+    digest(id).map(([k, cs]) => h('section', {}, h('h2', {}, digestName(k)), cs.map(c => h('div', { class: 'entry t-' + k },
+      h('p', { dir: 'auto' }, h('span', { class: 'what' }, c.text || 'Adsız'), c.when && ` (${c.when})`, c.loc && h('small', {}, c.mark?.c != null ? `  ${c.loc}` : `  ${lower(loc)} ${c.loc}`)),
+      c.note && h('p', { class: 'why', dir: 'auto' }, c.note), inside(c),
+      k === 'tablo' && c.rows?.some(r => r.some(Boolean)) && h('table', {}, c.rows.map(r => h('tr', {}, r.map(x => h('td', { dir: 'auto' }, x))))),
+      c.foots?.length > 0 && h('div', { class: 'foots' }, c.foots.map(f => h('p', { dir: 'auto' }, `${f.n}. ${f.text}`))))))));
+  document.body.append(paper);
+  document.title = s.title + ' - özet';
+  await Promise.all([...paper.querySelectorAll('img')].map(i => i.decode().catch(() => {})));
+  // Telefonda önizleme açıkken sayfa durmalı; ekrana yeniden dokununca kaldırılır.
+  const clean = () => { paper.remove(); document.title = old; removeEventListener('pointerdown', clean, true); removeEventListener('keydown', clean, true); };
+  addEventListener('pointerdown', clean, true); addEventListener('keydown', clean, true);
+  if (typeof print !== 'function') { clean(); return toast('Bu tarayıcı PDF çıkaramıyor. Chrome’da dene.'); }
+  print();
+}
+
 // ---------- Not sayfası: yazdıkça kaydeder ----------
-let pending = null, pendingTimer;
-function flush() { clearTimeout(pendingTimer); const c = pending; pending = null; return c ? save('cards', c) : Promise.resolve(true); }
+let pending = null, pendingSum = null, pendingTimer;
+function flush() {
+  clearTimeout(pendingTimer);
+  const c = pending, m = pendingSum, s = m && data.sources.get(m.id), rows = [];
+  pending = pendingSum = null;
+  if (c) rows.push(['cards', stamp(c)]);
+  if (s && !s.deleted) { s.summary = m.text; rows.push(['sources', stamp(s)]); }
+  return rows.length ? write(rows) : Promise.resolve(true);
+}
 function webUrl(s) {
   try { const u = new URL(/^[a-z][a-z0-9+.-]*:/i.test(s) ? s : 'https://' + s); return /^https?:$/.test(u.protocol) && u.hostname.includes('.') ? u.href : null; } catch { return null; }
 }
@@ -621,7 +679,12 @@ function holdable(id) {
 function sourceMenu(s) {
   const dlg = $('menuDlg'), pick = filePicker(async f => { dlg.close(); await addFile(s, f); });
   const act = f => () => { dlg.close(); f(); };
-  dlg.replaceChildren(h('p', { class: 'cap' }, short(s.title, 70)), pick,
+  const states = h('div', { class: 'states', role: 'group', 'aria-label': 'Okuma durumu' }, Object.entries(STATES).map(([k, n]) => h('button', { 'aria-pressed': String(s.status === k), onclick: act(async () => {
+    const x = data.sources.get(s.id);
+    if (x.status === k) delete x.status; else x.status = k; // seçili olana basınca kalkar
+    await save('sources', x); render();
+  }) }, n)));
+  dlg.replaceChildren(h('p', { class: 'cap' }, short(s.title, 70)), states, pick,
     s.file ? h('button', { onclick: act(() => openReader(s)) }, 'Kitabı aç') : h('button', { onclick: () => pick.click() }, 'PDF veya e-kitap ekle'),
     h('button', { onclick: act(() => editSource(s)) }, 'Düzenle'), h('button', { class: 'danger', onclick: act(() => removeSource(s)) }, 'Sil'));
   dlg.showModal();
@@ -662,7 +725,7 @@ function editSource(s) {
   dlg.replaceChildren(h('form', { class: 'form', onsubmit: async e => {
     e.preventDefault();
     if (!title.value.trim()) return title.focus();
-    const x = s || { id: uid(), created: Date.now() };
+    const x = s ? data.sources.get(s.id) : { id: uid(), created: Date.now() }; // pencere açıkken eşitlenmiş olabilir
     Object.assign(x, { title: title.value.trim(), author: author.value.trim(), type: type.value, theme });
     if (cover) x.cover = cover; else delete x.cover;
     const old = x.file;
@@ -710,7 +773,7 @@ async function mergeIn(j, quiet) {
   const ok = x => x && typeof x.id === 'string' && Number.isFinite(x.updated) && Number.isFinite(x.created);
   const list = (a, test) => !a || (Array.isArray(a) && a.every(test));
   const srcs = j.sources.filter(s => ok(s) && SOURCES[s.type] && newer('sources', s));
-  for (const s of srcs) { if (s.cover && !isImg(s.cover)) delete s.cover; if (s.file && !okFile(s.file)) delete s.file; }
+  for (const s of srcs) { if (s.cover && !isImg(s.cover)) delete s.cover; if (s.file && !okFile(s.file)) delete s.file; if (s.summary != null && typeof s.summary !== 'string') delete s.summary; if (s.status && !STATES[s.status]) delete s.status; }
   for (const c of j.cards) if (c?.mark && !okMark(c.mark)) delete c.mark;
   const known = new Set([...data.sources.keys(), ...srcs.map(s => s.id)]);
   const cs = j.cards.filter(ok).map(upgrade).filter(c => TYPES[c.type] && known.has(c.sourceId) && newer('cards', c)
@@ -776,10 +839,10 @@ async function syncOnce() {
   // Uygulamanın eski sürümü kapağı indirmeden yalnızca adını kaydetmiş olabilir.
   const late = [...data.sources.values()].filter(s => s.cover && !isImg(s.cover) && !s.deleted);
   for (const s of late) s.cover = await fetchImg(s.cover);
-  if (late.length) { await write(late.map(s => ['sources', s]), true); if (!dialogs.some(d => d.open)) render(); }
+  if (late.length) { await write(late.map(s => ['sources', s]), true); if (!busy()) render(); }
   const got = await mergeIn({ sources: freshSrc, cards: fresh }, true);
   if (got == null) throw syncErr('Gelen notlar bu cihaza yazılamadı.');
-  if (got) { if (dialogs.some(d => d.open)) stale = true; else render(); }
+  if (got) { if (busy()) stale = true; else render(); }
 
   // 2. Buradaki yenilikleri gönder. Tanınmayan ya da daha yeni uzak kayıtlar olduğu gibi kalır.
   const out = { app: 'okuma-notlari', version: 1 }, pics = new Map();
@@ -948,7 +1011,8 @@ const openLib = () => { document.body.classList.add('side-open'); enter($('side'
 $('openSide').onclick = openLib;
 $('importFile').onchange = async e => { const f = e.target.files[0]; if (f) { $('setDlg').close(); await importAll(f); } e.target.value = ''; };
 let stale = false;
-const refresh = async () => { stale = false; await loadAll(); render(); };
+const busy = () => dialogs.some(d => d.open) || document.activeElement?.id === 'summary';
+const refresh = async () => { stale = false; await flush(); await loadAll(); render(); };
 const dialogs = [...document.querySelectorAll('dialog')]; // sayfadaki sıra, üst üste açılma sırasıdır
 for (const d of dialogs) d.addEventListener('pointerdown', e => { const r = d.getBoundingClientRect(); if (e.target === d && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom)) d.close(); });
 $('cardDlg').addEventListener('close', async () => { await flush(); if (stale) await refresh(); else render(); RD?.paint?.(); });
@@ -993,7 +1057,7 @@ document.addEventListener('visibilitychange', async () => { if (document.hidden)
 addEventListener('online', () => { if (db) sync(); });
 setInterval(() => { if (db && !document.hidden) sync(); }, 180000);
 addEventListener('pagehide', flush);
-if (channel) channel.onmessage = () => { if (dialogs.some(d => d.open)) stale = true; else refresh(); };
+if (channel) channel.onmessage = () => { if (busy()) stale = true; else refresh(); };
 
 (async () => {
   try {
